@@ -34,15 +34,18 @@ export function useGameEngine() {
     return state
   }
 
-  function advanceYear(state: GameState): { events: GameEvent[], died: boolean, deathInfo?: { cause: DeathCause, description: string }, moneyChanges: MoneyChange[] } {
+  function advanceYear(state: GameState): { events: GameEvent[], died: boolean, deathInfo?: { cause: DeathCause, description: string }, moneyChanges: MoneyChange[], retireRecord?: LifeEventRecord } {
     const char = state.character!
     char.age++
 
     updateCompany(char)
     checkImmortalityCompletion(char)
     applyAgeDecay(char)
-    const moneyChanges = updateMoney(char)
-    updateSpaceAssets(char)
+
+    // 累计工龄
+    if (char.salary > 0 && ['career', 'career_early', 'career_mid'].includes(char.currentStage)) {
+      char.workYears++
+    }
 
     const newStage = getStageForAge(char.age, char.flags, char)
     char.currentStage = newStage
@@ -56,6 +59,11 @@ export function useGameEngine() {
     else if (phase4Stages.includes(newStage)) char.era = 4
     else if (phase3Stages.includes(newStage)) char.era = 3
     else if (phase2Stages.includes(newStage)) char.era = 2
+
+    const moneyResult = updateMoney(char)
+    const moneyChanges = moneyResult.changes
+    const retireRecord = moneyResult.retireRecord
+    updateSpaceAssets(char)
 
     updateEducationLabel(char)
 
@@ -102,10 +110,10 @@ export function useGameEngine() {
 
     const deathCheck = checkDeath(char)
     if (deathCheck) {
-      return { events, died: true, deathInfo: deathCheck, moneyChanges }
+      return { events, died: true, deathInfo: deathCheck, moneyChanges, retireRecord }
     }
 
-    return { events, died: false, moneyChanges }
+    return { events, died: false, moneyChanges, retireRecord }
   }
 
   function applyChoice(state: GameState, event: GameEvent, choiceId: string) {
@@ -405,13 +413,13 @@ export function useGameEngine() {
     }
   }
 
-  function updateMoney(char: Character): MoneyChange[] {
+  function updateMoney(char: Character): { changes: MoneyChange[], retireRecord?: LifeEventRecord } {
     const age = char.age
     const wealthType = char.familyWealth
     const wealthData = birthData.familyWealth.find(w => w.type === wealthType)
-    if (!wealthData) return []
+    if (!wealthData) return { changes: [] }
 
-    if (age <= 2) return []
+    if (age <= 2) return { changes: [] }
 
     const changes: MoneyChange[] = []
 
@@ -435,7 +443,7 @@ export function useGameEngine() {
           changes.push({ label: '零花钱', amount: pocketMoney })
         }
       }
-      return changes
+      return { changes }
     }
 
     if (['university', 'graduate', 'phd'].includes(char.currentStage)) {
@@ -457,20 +465,56 @@ export function useGameEngine() {
         changes.push({ label: '家庭补贴', amount: subsidy })
       }
       char.resources.money = Math.max(0, char.resources.money)
-      return changes
+      return { changes }
     }
 
-    if (char.era >= 3) return changes
+    if (char.era >= 3) return { changes }
 
     if (char.company && ['entrepreneur', 'empire'].includes(char.currentStage)) {
       const dividend = Math.round(char.company.revenue * (char.resources.equity / 100) * 0.1 * 100000000)
       char.resources.money += dividend
       changes.push({ label: '公司分红', amount: dividend })
-      return changes
+      return { changes }
     }
 
-    if (char.salary === 0 && ['career', 'career_early', 'career_mid', 'elder'].includes(char.currentStage)) {
+    if (char.salary === 0 && char.pension === 0 && ['career', 'career_early', 'career_mid'].includes(char.currentStage)) {
       char.salary = getDefaultSalary(char)
+    }
+
+    // 退休触发
+    let retireRecord: LifeEventRecord | undefined
+    if (char.currentStage === 'elder' && char.pension === 0 && char.salary > 0) {
+      char.pension = calculatePension(char)
+      char.retireAge = char.age
+      char.salary = 0
+
+      let retireTitle: string
+      let retireDesc: string
+      const p = char.pension
+      if (p >= 120000) {
+        retireTitle = '光荣退休'
+        retireDesc = '在单位办了退休手续，同事们送了一束花。领到了第一笔退休金，数目还不错，足够过上体面的晚年生活。几十年的辛苦工作总算有了回报，是时候好好享受生活了。'
+      } else if (p >= 60000) {
+        retireTitle = '正式退休'
+        retireDesc = '办完退休手续走出单位大门，有些恍惚。退休金虽然比上班时少了不少，但省着点花也够用了。以后每天都是周末，想想也不赖。'
+      } else if (p >= 30000) {
+        retireTitle = '退休了'
+        retireDesc = '退休金到账了，看着那个数字叹了口气——刚够基本开销，以后得精打细算了。买菜开始挑便宜的，出门能走路就不坐车。'
+      } else {
+        retireTitle = '勉强退休'
+        retireDesc = '微薄的退休金让你不得不精打细算，每一分钱都要仔细盘算。好在住的地方不用花钱，但看病吃药的开销还是让人发愁。'
+      }
+
+      retireRecord = {
+        age: char.age,
+        stage: char.currentStage,
+        eventId: '_retirement',
+        title: retireTitle,
+        description: retireDesc,
+        effects: {},
+        choiceId: 'retire',
+        choiceText: `退休金：¥${p.toLocaleString()}/年（工龄${char.workYears}年）`,
+      }
     }
 
     if (char.salary > 0) {
@@ -485,7 +529,22 @@ export function useGameEngine() {
       char.resources.money = Math.max(0, char.resources.money)
     }
 
-    return changes
+    // 退休金收入
+    if (char.pension > 0 && char.currentStage === 'elder') {
+      if (char.age > char.retireAge) {
+        const adjustRate = 0.01 + Math.random() * 0.01
+        char.pension = Math.round(char.pension * (1 + adjustRate))
+      }
+      char.resources.money += char.pension
+      changes.push({ label: '退休金', amount: char.pension })
+      const expenseRate = getExpenseRate(char)
+      const expense = Math.round(char.pension * expenseRate)
+      char.resources.money -= expense
+      changes.push({ label: '生活开支', amount: -expense })
+      char.resources.money = Math.max(0, char.resources.money)
+    }
+
+    return { changes, retireRecord }
   }
 
   function getDefaultSalary(char: Character): number {
@@ -523,6 +582,26 @@ export function useGameEngine() {
     if (char.flags.includes('married')) rate += 0.3
     if (char.flags.includes('has_child')) rate += 0.2
     return Math.min(0.95, rate)
+  }
+
+  function calculatePension(char: Character): number {
+    let replacementRate: number
+    if (char.workYears >= 35) replacementRate = 0.70
+    else if (char.workYears >= 25) replacementRate = 0.60
+    else if (char.workYears >= 15) replacementRate = 0.50
+    else replacementRate = 0.40
+
+    const tier1 = ['北京', '上海', '广州', '深圳', '纽约', '洛杉矶', '旧金山', '东京', '伦敦']
+    const tier2 = ['杭州', '成都', '武汉', '南京', '西安', '长沙', '苏州', '大阪', '西雅图', '芝加哥', '首尔', '悉尼', '墨尔本', '柏林', '慕尼黑']
+    const rural = ['农村', '乡村部落', '三线小城', '贫民窟', '北海道乡村']
+
+    let cityFactor: number
+    if (tier1.includes(char.birthCity)) cityFactor = 1.3
+    else if (tier2.includes(char.birthCity)) cityFactor = 1.1
+    else if (rural.includes(char.birthCity)) cityFactor = 0.7
+    else cityFactor = 1.0
+
+    return Math.round(char.salary * replacementRate * cityFactor)
   }
 
   function checkDeath(char: Character): { cause: DeathCause, description: string } | null {

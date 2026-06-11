@@ -268,6 +268,9 @@ export interface Character {
   galacticTitle: string | null
   familyIncome: number
   salary: number
+  pension: number
+  retireAge: number
+  workYears: number
 }
 
 export interface GameRecord {

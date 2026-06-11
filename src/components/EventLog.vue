@@ -40,6 +40,19 @@ function formatMoney(amount: number): string {
           </div>
         </template>
 
+        <!-- Retirement event -->
+        <template v-else-if="event.eventId === '_retirement'">
+          <div class="flex items-center gap-2">
+            <span class="text-[#64748b] w-8 text-right shrink-0">{{ event.age }}岁</span>
+            <span>🏖️</span>
+            <span class="text-amber-300 font-bold">{{ event.title }}</span>
+          </div>
+          <div class="ml-12 text-[#94a3b8] mt-0.5 text-[11px] leading-relaxed">{{ event.description }}</div>
+          <div v-if="event.choiceText" class="ml-12 text-amber-400/80 mt-0.5 font-medium">
+            {{ event.choiceText }}
+          </div>
+        </template>
+
         <!-- Normal event -->
         <template v-else>
           <div class="flex items-center gap-2">

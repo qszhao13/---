@@ -118,7 +118,8 @@ function formatEnergy(tw: number): string {
           <span v-else>💰 ¥{{ moneyDisplay }}</span>
           <span>🎓 {{ character.education }}</span>
           <span v-if="character.occupation !== '无'">💼 {{ character.occupation }}</span>
-          <span v-if="character.salary > 0 && !isPhase2">💰 月薪¥{{ formatMoney(Math.round(character.salary / 12)) }}</span>
+          <span v-if="character.pension > 0 && !isPhase2">🏖️ 退休金¥{{ formatMoney(character.pension) }}/年</span>
+          <span v-else-if="character.salary > 0 && !isPhase2">💰 月薪¥{{ formatMoney(Math.round(character.salary / 12)) }}</span>
           <span>{{ stageLabel }}</span>
           <span v-if="character.spouse">💑 {{ character.spouse }}</span>
           <span v-if="companyDisplay">🏢 {{ companyDisplay }}</span>

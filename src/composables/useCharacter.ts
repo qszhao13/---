@@ -120,6 +120,9 @@ export function useCharacter() {
       galacticTitle: null,
       familyIncome,
       salary: 0,
+      pension: 0,
+      retireAge: 0,
+      workYears: 0,
     }
   }
 

@@ -69,6 +69,11 @@ export const useGameStore = defineStore('game', () => {
     const result = engine.advanceYear(state.value)
     yearlyMoneyChanges.value = result.moneyChanges
 
+    // 插入退休事件记录
+    if (result.retireRecord) {
+      state.value.lifeEvents.push(result.retireRecord)
+    }
+
     if (state.value.character.currentStage !== prevStage) {
       stageTransition.value = state.value.character.currentStage
     } else {
@@ -223,6 +228,9 @@ export const useGameStore = defineStore('game', () => {
         return incomeMap[char.familyWealth] || 10
       })(),
       salary: char.salary ?? 0,
+      pension: char.pension ?? 0,
+      retireAge: char.retireAge ?? 0,
+      workYears: char.workYears ?? 0,
       resources: {
         money: char.resources.money ?? 0,
         energy: char.resources.energy ?? 100,
